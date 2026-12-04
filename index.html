@@ -110,13 +110,13 @@
 
 <article>
   <h3>RK3568 视频采集与推流终端</h3>
-  <p class="meta">2026 秋 · Linux 应用 · 约 2000 行 C</p>
-  <p>在 RK3568 开发板上打通一条从 USB 摄像头到浏览器的实时链路。采集、解耦、本地预览、HTTP 推流、抓拍、状态查询，全部自己实现，没有用现成的流媒体框架。</p>
+  <p class="meta">2026 秋 · Linux 应用 · 约 3800 行 C</p>
+  <p>在 RK3568 开发板上打通一条从 USB 摄像头到浏览器的实时链路。采集、解耦、本地预览、HTTP 推流、抓拍、状态查询，全部自己写，没有用现成的流媒体框架。</p>
   <ul>
     <li>采集用 V4L2（Video for Linux 2，Linux 视频框架）的 mmap（memory mapping，内存映射）四缓冲，1280x720 MJPG</li>
     <li>中间加环形缓冲，拆两条队列，采集端复制两份，推流和预览各吃各的，谁慢谁丢自己的帧</li>
     <li>一帧从队列只取一次，再广播给所有客户端，慢客户端 1 秒发送超时直接踢掉</li>
-    <li>用户态采集和推流，帧率、丢帧数、RSS 通过 HTTP 状态接口暴露</li>
+    <li>用户态采集和推流，帧率、丢帧数、RSS（常驻内存）通过 HTTP 状态接口暴露</li>
   </ul>
   <div class="stats">
     <div><b>15.1 fps</b><i>摄像头固件上限</i></div>
@@ -124,18 +124,18 @@
     <div><b>393</b><i>采样点</i></div>
     <div><b>0 增长</b><i>RSS，28 分钟后</i></div>
   </div>
-  <p>帧率只有 15.1fps，排查了七步才确认不是代码问题：硬件声明支持 30fps、驱动读回也是 1/30、USB 是 480Mbps 高速链路、dmesg 无带宽错误，最后把分辨率降到 640x480，帧率纹丝不动，说明瓶颈在摄像头固件。这个结论写进了 README 的排查表。</p>
+  <p>帧率只有 15.1fps，排查了七步才确认不是代码问题：硬件声明支持 30fps、驱动读回也是 1/30、USB 是 480Mbps 高速链路、dmesg 无带宽错误，最后把分辨率降到 640x480，帧率还是不变，说明瓶颈在摄像头固件。这个排查表写进了仓库 README。</p>
   <div class="shots">
     <figure>
-      <img src="img/board.jpg" alt="RK3568 开发板和屏，屏上是交叉编译和 scp 传输的画面" loading="lazy">
-      <figcaption>板子跑起来：交叉编译完，scp 直接传到板子上</figcaption>
+      <img src="img/board.jpg" alt="RK3568 开发板屏幕上的本地预览，摄像头拍下电脑端交叉编译和 scp 传输画面" loading="lazy">
+      <figcaption>板子本地预览：电脑端交叉编译完 <code>scp</code> 传到板子上跑起来，屏幕直接把操作画面实拍显示出来</figcaption>
     </figure>
     <figure>
       <img src="img/status.png" alt="终端里 wget 状态接口，返回帧率、丢帧数、RSS 的 JSON" loading="lazy">
       <figcaption>状态接口 <code>/status</code>：帧率、丢帧数、RSS 一次读全</figcaption>
     </figure>
   </div>
-  <p><b>v2.0 到 v2.1 做了语音层</b>：常开录音（ALSA，每 3 秒一段，人声门限 900 才落盘）→ 云端 ASR → 意图判断 → 抓帧 → 多模态回答 → TTS 念出来。端侧只做数据通路，重计算全部上云——A55 四核跑不动本地模型，这是主动取舍，不是没想到。</p>
+  <p><b>v2.0 到 v2.1 加了语音和播报</b>：ALSA（Linux 音频架构）常开录音（每 3 秒一段，人声门限 900 才落盘）→ 云端 ASR（语音识别）→ 意图判断 → 抓帧 → 多模态回答 → TTS（语音合成）念出来。四核 A55 跑不动本地大模型，所以端侧只留数据通路，重计算全放云端。</p>
   <div class="links">
     <a href="https://github.com/TideGale/rk3568-video-stream">源码</a>
     <a href="https://github.com/TideGale/rk3568-video-stream/releases">发布页</a>
@@ -145,13 +145,13 @@
 <article>
   <h3>智能门锁 · A/B 双分区 OTA</h3>
   <p class="meta">2026 秋 · 裸机 + RTOS · 从零重建</p>
-  <p>STM32F103RCT6，256KB Flash 切成四块：Bootloader 16KB、两个 96KB 应用槽、4KB 元数据。目标是「能升级」和「升级失败不变砖」这两件事，不是把升级当成附加功能。</p>
+  <p>STM32F103RCT6，256KB Flash 里 212KB 分成四块：Bootloader（引导加载程序）16KB、两个 96KB 应用槽、4KB 元数据，剩下 44KB 预留。目标是把「能升级」和「升级失败不变砖」做扎实，不把 OTA（空中升级）当成附加功能。</p>
   <ul>
-    <li>Bootloader 自己写：读元数据、magic 加 CRC 自校验、选中槽 CRC 校验、校验不过切另一槽、跳转</li>
+    <li>Bootloader 自己写：读元数据、magic 加 CRC（循环冗余校验）自校验、选中槽 CRC 校验、校验不过切另一槽、跳转</li>
     <li>试启动用 <code>trial</code> 标记加 <code>boot_count</code> 计数，连续三次启动失败自动切回旧槽并清零</li>
-    <li>新固件先写到另一分区，写完切标记再复位，升级过程断电不会把程序区写坏</li>
+    <li>新固件先写到另一分区，写完切标记再复位，升级过程断电不会把正在跑的程序区写坏</li>
     <li>外设：AS608 指纹走 UART、4x4 键盘 30ms 消抖只报按下沿、SSD1306 OLED、W25Q128 的 JEDEC ID 读到 0xEF4018</li>
-    <li>上 FreeRTOS，指纹、键盘、锁体、显示四个任务各自阻塞</li>
+    <li>上 FreeRTOS（实时操作系统），显示、键盘、锁体、指纹、密码、网络、OTA 七个任务各自阻塞</li>
   </ul>
   <div class="stats">
     <div><b>0xCBF43926</b><i>CRC32 标准向量</i></div>
@@ -159,8 +159,8 @@
     <div><b>0xEF4018</b><i>W25Q128 ID</i></div>
     <div><b>3 次</b><i>回滚阈值</i></div>
   </div>
-  <p>每一步都有独立测试分支，切过去能编译运行。CRC32 用标准向量 <code>123456789</code> 对过；把 magic 改成 <code>0x12345678</code> 后上电打印 <code>meta invalid</code>；magic 正确但改 <code>boot_count</code> 不重算 CRC，同样打印 <code>meta invalid</code>，两道检查分别在测。</p>
-  <p><b>v1.0 已收尾</b>：三条验收标准全部实测通过——A→B→A 双镜像闭环（两次 <code>verify ok</code>，复位后 <code>VTOR</code> 落在对应槽）、坏包连续三次启动失败自动回滚（<code>rollback 1 → 0</code>）、MQTT 远程开锁（PC 订阅 <code>lock/state</code> 往 <code>lock/cmd</code> 发 <code>open</code>，设备回执）。</p>
+  <p>每一步都打了 <code>test-*</code> 验证标签（共 19 个），切过去能编译运行。CRC32 用标准向量 <code>123456789</code> 对过；把 magic 改成 <code>0x12345678</code> 后上电打印 <code>meta invalid</code>；magic 正确但改 <code>boot_count</code> 不重算 CRC，同样打印 <code>meta invalid</code>，两道检查分别测过。</p>
+  <p><b>v1.0 已收尾</b>，三条验收标准都实测通过：A→B→A 双镜像切换（两次 <code>verify ok</code>，复位后 <code>VTOR</code> 向量表基址落在对应槽）、坏包连续三次启动失败自动回滚（<code>rollback 1 → 0</code>）、MQTT（消息队列遥测传输）远程开锁（PC 订阅 <code>lock/state</code> 往 <code>lock/cmd</code> 发 <code>open</code>，设备回执）。</p>
   <div class="links">
     <a href="https://github.com/TideGale/stm32-smart-lock-ota">源码</a>
     <a href="https://github.com/TideGale/stm32-smart-lock-ota/releases">固件下载</a>
@@ -183,16 +183,16 @@
 <table>
   <tr><th>语言</th><td>C。两个项目的主控代码都是自己写的</td></tr>
   <tr><th>单片机</th><td>STM32F103，HAL 加 CubeMX，Keil MDK。GPIO、串口、中断、定时器、SPI、硬件和软件 I2C 都上过手</td></tr>
-  <tr><th>RTOS</th><td>FreeRTOS，任务划分、优先级、队列、看门狗。调度器内部和内存管理还在补</td></tr>
+  <tr><th>RTOS</th><td>FreeRTOS，任务划分、优先级、队列、互斥量。调度器内部和内存管理还在补</td></tr>
   <tr><th>Linux</th><td>应用编程、多线程、文件 IO、framebuffer、V4L2、ALSA 录音、amixer 音频路由。设备树和内核驱动在学</td></tr>
-  <tr><th>网络</th><td>手写 HTTP 服务，socket 收发和超时控制；交叉编译 openssl/curl 接云端 API</td></tr>
+  <tr><th>网络</th><td>手写 HTTP 服务，socket 收发和超时控制；ESP8266 手写 MQTT 3.1.1；交叉编译 openssl/curl 接云端 API</td></tr>
   <tr><th>工具</th><td>Git、交叉编译工具链、Makefile</td></tr>
 </table>
 
 <footer>
   联系：19138380980@163.com ·
   <a href="https://github.com/TideGale">GitHub</a>
-  <br>最后更新 2026-11
+  <br>最后更新 2026-12
 </footer>
 
 </div>
