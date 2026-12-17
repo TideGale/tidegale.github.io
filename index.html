@@ -102,7 +102,7 @@
   <h1>谭国强</h1>
   <p class="sub">嵌入式软件 · 2027 届 · 湖南科技学院 电子科学与技术</p>
   <div class="tags">
-    <span>C</span><span>STM32</span><span>FreeRTOS</span><span>嵌入式 Linux</span><span>V4L2</span><span>多线程</span><span>HTTP</span>
+    <span>C</span><span>STM32F407</span><span>FreeRTOS</span><span>嵌入式 Linux</span><span>字符驱动</span><span>V4L2</span><span>epoll</span><span>HTTP</span>
   </div>
 </header>
 
@@ -110,13 +110,13 @@
 
 <article>
   <h3>RK3568 视频采集与推流终端</h3>
-  <p class="meta">2026 秋 · Linux 应用 · 约 3800 行 C</p>
+  <p class="meta">2026 秋 · Linux 应用 + 字符驱动 · 约 4600 行 C</p>
   <p>在 RK3568 开发板上打通一条从 USB 摄像头到浏览器的实时链路。采集、解耦、本地预览、HTTP 推流、抓拍、状态查询，全部自己写，没有用现成的流媒体框架。</p>
   <ul>
     <li>采集用 V4L2（Video for Linux 2，Linux 视频框架）的 mmap（memory mapping，内存映射）四缓冲，1280x720 MJPG</li>
-    <li>中间加环形缓冲，拆两条队列，采集端复制两份，推流和预览各吃各的，谁慢谁丢自己的帧</li>
+    <li>中间加环形缓冲，拆两条队列，采集端复制两份，推流和预览各吃各的，谁慢谁丢自己的帧（从 v1.0 到 v3.0 演进至 7 条线程）</li>
     <li>一帧从队列只取一次，再广播给所有客户端，慢客户端 1 秒发送超时直接踢掉</li>
-    <li>用户态采集和推流，帧率、丢帧数、RSS（常驻内存）通过 HTTP 状态接口暴露</li>
+    <li>帧率、丢帧数、RSS（常驻内存）通过 HTTP 状态接口暴露</li>
   </ul>
   <div class="stats">
     <div><b>15.1 fps</b><i>摄像头固件上限</i></div>
@@ -136,6 +136,13 @@
     </figure>
   </div>
   <p><b>v2.0 到 v2.1 加了语音和播报</b>：ALSA（Linux 音频架构）常开录音（每 3 秒一段，人声门限 900 才落盘）→ 云端 ASR（语音识别）→ 意图判断 → 抓帧 → 多模态回答 → TTS（语音合成）念出来。四核 A55 跑不动本地大模型，所以端侧只留数据通路，重计算全放云端。</p>
+  <p><b>v3.0 字符驱动与 epoll 联动</b>：零飞线编写板载外设 <code>cam_ctrl.ko</code>（<code>platform_driver</code> 平台驱动，支持下降沿中断、25ms <code>delayed_work</code> 消抖、16 槽环形队列、<code>.poll</code> 与 <code>ioctl</code>）。编模块时排查了主线 4.19 源码 <code>this_module</code> 段为 <code>0x340</code> 导致 <code>insmod</code> 崩溃的故障，切 Rockchip BSP <code>develop-4.19</code> 对齐板载 <code>0x3c0</code> 后一次通过。主程序 <code>ctrl_thread</code> 用 <code>epoll</code> 监听 <code>/dev/cam_ctrl</code>，满载 15.1fps 0 丢帧下按键唤醒延迟 132 到 251 us，<code>irq=67 valid=13 bounce=12 drop=0</code>，<code>S702</code> 按键拍照落盘、<code>S703</code> 输出实时统计，未加载驱动时自动旁路降级。</p>
+  <div class="shots">
+    <figure>
+      <img src="img/v3-ctrl.jpg" alt="v3.0 主程序满载联调，cam_ctrl.ko 与 epoll 触发按键拍照落盘和驱动统计" loading="lazy">
+      <figcaption>v3.0 满载联调：15.1fps 推流与预览 0 丢帧下，<code>S702</code> 拍照落盘 18KB、<code>S703</code> 打印消抖统计与实时状态 JSON</figcaption>
+    </figure>
+  </div>
   <div class="links">
     <a href="https://github.com/TideGale/rk3568-video-stream">源码</a>
     <a href="https://github.com/TideGale/rk3568-video-stream/releases">发布页</a>
@@ -144,23 +151,31 @@
 
 <article>
   <h3>智能门锁 · A/B 双分区 OTA</h3>
-  <p class="meta">2026 秋 · 裸机 + RTOS · 从零重建</p>
-  <p>STM32F103RCT6，256KB Flash 里 212KB 分成四块：Bootloader（引导加载程序）16KB、两个 96KB 应用槽、4KB 元数据，剩下 44KB 预留。目标是把「能升级」和「升级失败不变砖」做扎实，不把 OTA（空中升级）当成附加功能。</p>
+  <p class="meta">2026 秋 · 自制 F407 底板 + 裸机 Bootloader + FreeRTOS · 2.0 封版</p>
+  <p>v2.0 从 STM32F103RCT6（1.0 归档在 <code>v1.0-f103-final</code>）迁移到自制 <code>STM32F407VET6</code> 集成底板，完整做完原理图、四路供电 Bring-up（+12V / +5V / +3.3V-EXT / +3.3V-WIFI）与软硬件封版。512KB 非对称 Flash 分为四区：Bootloader（引导加载程序）32KB（扇区 0、1）、扇区 2 元数据 16KB、App A 槽 208KB、App B 槽 256KB；板载 W25Q128 划出 256KB 升级暂存区。</p>
   <ul>
-    <li>Bootloader 自己写：读元数据、magic 加 CRC（循环冗余校验）自校验、选中槽 CRC 校验、校验不过切另一槽、跳转</li>
-    <li>试启动用 <code>trial</code> 标记加 <code>boot_count</code> 计数，连续三次启动失败自动切回旧槽并清零</li>
-    <li>新固件先写到另一分区，写完切标记再复位，升级过程断电不会把正在跑的程序区写坏</li>
-    <li>外设：AS608 指纹走 UART、4x4 键盘 30ms 消抖只报按下沿、SSD1306 OLED、W25Q128 的 JEDEC ID 读到 0xEF4018</li>
-    <li>上 FreeRTOS（实时操作系统），显示、键盘、锁体、指纹、密码、网络、OTA 七个任务各自阻塞</li>
+    <li>Bootloader 自己写：读扇区 2 元数据、magic 加 CRC32 双校验、整槽 CRC32 校验、校验不过切另一槽、跳转后 App 再设 <code>VTOR</code> 兜底</li>
+    <li>试启动用 <code>trial</code> 标记加 <code>boot_count</code> 计数，连续三次失败自动回滚并清零；<code>App.uvprojx</code> 与 <code>AppB.uvprojx</code> 共用同一源码分别链接 A/B 槽地址</li>
+    <li>外设全通：I2C1 OLED 5 行局刷与总线自愈、4×4 键盘 15ms 消抖队列与错 3 次锁 30s、PE0 板载继电器锁控（3s 自动回锁 / 5s 硬上限）+ PC6 门磁、AS608 触摸指纹、ESP-01S 多 Broker 容灾 MQTT 3.1.1</li>
+    <li>跑 8 个 FreeRTOS 任务，排查并解决调度前 <code>BASEPRI=5</code> 屏蔽 TIM6 时基中断导致的白屏卡死问题</li>
   </ul>
   <div class="stats">
     <div><b>0xCBF43926</b><i>CRC32 标准向量</i></div>
-    <div><b>0 错误</b><i>擦写 8KB 校验</i></div>
+    <div><b>35948 B</b><i>全功能 AppB 零丢包</i></div>
     <div><b>0xEF4018</b><i>W25Q128 ID</i></div>
-    <div><b>3 次</b><i>回滚阈值</i></div>
+    <div><b>3 次</b><i>坏包回滚阈值</i></div>
   </div>
-  <p>每一步都打了 <code>test-*</code> 验证标签（共 19 个），切过去能编译运行。CRC32 用标准向量 <code>123456789</code> 对过；把 magic 改成 <code>0x12345678</code> 后上电打印 <code>meta invalid</code>；magic 正确但改 <code>boot_count</code> 不重算 CRC，同样打印 <code>meta invalid</code>，两道检查分别测过。</p>
-  <p><b>v1.0 已收尾</b>，三条验收标准都实测通过：A→B→A 双镜像切换（两次 <code>verify ok</code>，复位后 <code>VTOR</code> 向量表基址落在对应槽）、坏包连续三次启动失败自动回滚（<code>rollback 1 → 0</code>）、MQTT（消息队列遥测传输）远程开锁（PC 订阅 <code>lock/state</code> 往 <code>lock/cmd</code> 发 <code>open</code>，设备回执）。</p>
+  <p>每一步都在实板验证通过后打标签归档（1.0 共 19 个 <code>test-*</code> 标签，2.0 新增 8 个验证与封版标签）。v2.0 封版把 <code>BOOT_ADOPT_ENABLE</code> 置 <code>0</code> 严格校验官方 CRC，全功能 <code>AppB.bin</code>（35948 字节）通过串口零丢包切到 B 槽（<code>vtor=0x08040000</code>、<code>ota trial confirmed</code>），坏包三次失败稳定 <code>rollback 1 → 0</code>，多 Broker 容灾 MQTT 发送 <code>open</code> 直接驱动板载继电器吸合 12V 锁体。</p>
+  <div class="shots">
+    <figure>
+      <img src="img/lock-v2-full.jpg" alt="智能门锁 2.0 自制 STM32F407 底板封版全功能硬件实拍" loading="lazy">
+      <figcaption>2.0 自制 F407 底板封版实物：四路电源、W25Q128、板载 12V 继电器、加高排母核心板与全外接外设</figcaption>
+    </figure>
+    <figure>
+      <img src="img/lock-v2-oled.jpg" alt="智能门锁 2.0 OLED 显示从 B 槽全功能运行状态" loading="lazy">
+      <figcaption>全功能 <code>AppB.bin</code> 零丢包升级转正后，OLED 实时显示运行在 B 槽及全部外设业务就绪状态</figcaption>
+    </figure>
+  </div>
   <div class="links">
     <a href="https://github.com/TideGale/stm32-smart-lock-ota">源码</a>
     <a href="https://github.com/TideGale/stm32-smart-lock-ota/releases">固件下载</a>
@@ -171,7 +186,7 @@
   <h3>没做完的部分</h3>
   <p class="meta">写在这里，免得当成已完成</p>
   <ul>
-    <li>门锁：W25Q128 目前只当 OTA 暂存区，日志功能排到下一版</li>
+    <li>门锁：2.0 已完成 F407 集成底板、A/B OTA 与全业务封版，W25Q128 目前仍仅作 256KB OTA 暂存区，开锁日志与 ESP8266 无线拉包未纳入 2.0</li>
     <li>视频：语音链路依赖云端，断网时录音照常落盘，但不识别、不回答</li>
     <li>Bootloader 不能给自己升级，镜像也没有签名，CRC32 只防传输错误，不防篡改</li>
     <li>视频项目的本地预览没有双缓冲，写显存写到一半碰上刷新会撕裂，15fps 下不明显</li>
@@ -182,9 +197,9 @@
 <h2>技术栈</h2>
 <table>
   <tr><th>语言</th><td>C。两个项目的主控代码都是自己写的</td></tr>
-  <tr><th>单片机</th><td>STM32F103，HAL 加 CubeMX，Keil MDK。GPIO、串口、中断、定时器、SPI、硬件和软件 I2C 都上过手</td></tr>
-  <tr><th>RTOS</th><td>FreeRTOS，任务划分、优先级、队列、互斥量。调度器内部和内存管理还在补</td></tr>
-  <tr><th>Linux</th><td>应用编程、多线程、文件 IO、framebuffer、V4L2、ALSA 录音、amixer 音频路由。设备树和内核驱动在学</td></tr>
+  <tr><th>单片机</th><td>STM32F407 / F103，自制底板原理图与四路电源 Bring-up，HAL 加 CubeMX，Keil MDK。GPIO、串口、中断、定时器、SPI、硬件 I2C 均已实板打通</td></tr>
+  <tr><th>RTOS</th><td>FreeRTOS，8 任务划分、优先级、队列、互斥量，排查过调度前 <code>BASEPRI</code> 屏蔽时基中断问题</td></tr>
+  <tr><th>Linux</th><td>应用编程、多线程、文件 IO、framebuffer、V4L2、ALSA 录音、amixer 路由；自写 RK3568 平台字符驱动 <code>cam_ctrl.ko</code>（中断、工作队列消抖、<code>.poll</code>、<code>ioctl</code>、<code>epoll</code> 联动）</td></tr>
   <tr><th>网络</th><td>手写 HTTP 服务，socket 收发和超时控制；ESP8266 手写 MQTT 3.1.1；交叉编译 openssl/curl 接云端 API</td></tr>
   <tr><th>工具</th><td>Git、交叉编译工具链、Makefile</td></tr>
 </table>
